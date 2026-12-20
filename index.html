@@ -29,6 +29,7 @@
     window.allTemplates = [];
     window.currentSteps = [];
     window.currentNotes = [];
+    window.currentMedia = [];
     window.selectedColor = '#2563EB';
     window.editId = null;
     window.isReadOnly = false;
@@ -69,6 +70,7 @@
           notes_json: JSON.stringify(window.currentNotes),
           color: window.selectedColor,
           steps_json: JSON.stringify(window.currentSteps),
+          media_json: JSON.stringify(window.currentMedia || []),
           updated_at: serverTimestamp()
         };
         try {
@@ -138,6 +140,8 @@
     .media-add button svg { width: 14px; height: 14px; }
     .media-err { color: #DC2626; font-size: 12px; margin-top: 4px; }
     .media-err:empty { display: none; }
+    .media-box { background: white; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+    #templateMedia .media-wrap { padding: 0; }
 
     /* ---------- หน้าต่างดูรูป/วิดีโอ ---------- */
     #lightbox { display: none; position: fixed; inset: 0; z-index: 200; background: rgba(15,23,42,0.94); flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; box-sizing: border-box; }
@@ -189,13 +193,18 @@
       <div id="notesArea"></div>
       <button id="addNoteBtn" onclick="addNewNote()" style="margin-bottom: 20px; width:100%; padding: 8px; background: white; border: 1px dashed #CBD5E1; border-radius: 10px; color: #64748B; cursor:pointer; font-size: 12px;">+ เพิ่ม Note หัวข้อใหม่</button>
       
+      <div id="templateMediaSection" style="margin-bottom: 20px;">
+        <label style="font-size: 11px; font-weight: 700; color: #94A3B8; text-transform: uppercase;">รูป/วิดีโอประกอบ</label>
+        <div id="mediaHint" style="display:none; font-size:12px; color:#94A3B8; margin-top:4px; line-height:1.4;">วางลิงก์ไฟล์จาก Google Drive หรือ YouTube (ตั้งแชร์ไฟล์ใน Drive เป็น “ทุกคนที่มีลิงก์” ก่อน) ใช้ได้ทั้งช่องนี้และในแต่ละขั้นตอน</div>
+        <div id="templateMedia" class="media-box" style="margin-top: 8px;"></div>
+      </div>
+
       <div id="colorPickerContainer">
         <label style="font-size: 11px; font-weight: 700; color: #94A3B8; text-transform: uppercase;">สีประจำเทมเพลต</label>
         <div id="mainColorPicker" style="display: flex; gap: 8px; margin: 8px 0 20px 0;"></div>
       </div>
       
       <label style="font-size: 11px; font-weight: 700; color: #94A3B8; text-transform: uppercase;">ขั้นตอนการทำงาน</label>
-      <div id="mediaHint" style="display:none; font-size:12px; color:#94A3B8; margin-top:4px; line-height:1.4;">แนบรูปหรือวิดีโอได้ในแต่ละขั้นตอน โดยตั้งแชร์ไฟล์ใน Drive เป็น “ทุกคนที่มีลิงก์” ก่อนวางลิงก์ (รองรับลิงก์ YouTube ด้วย)</div>
       <div id="stepsContainer" style="margin-top: 8px;"></div>
       <button id="addStepBtn" onclick="addNewStep()" style="width: 100%; padding: 12px; border: 2px dashed #CBD5E1; border-radius: 12px; background: white; color: var(--accent); cursor: pointer; margin-top: 10px; font-weight: 700;">+ เพิ่มขั้นตอนใหม่</button>
     </div>
@@ -236,7 +245,7 @@
     }
     list.innerHTML = filtered.map(t => {
       const steps = JSON.parse(t.steps_json || '[]');
-      const mediaCount = steps.reduce((n, s) => n + ((s.media || []).length), 0);
+      const mediaCount = steps.reduce((n, s) => n + ((s.media || []).length), JSON.parse(t.media_json || '[]').length);
       return `
       <div class="card" onclick="openViewModal('${t.__backendId}')">
         <div style="height: 4px; background: ${esc(t.color)}"></div>
@@ -264,6 +273,7 @@
     window.selectedColor = t ? t.color : COLORS[0];
     window.currentSteps = t ? JSON.parse(t.steps_json) : [];
     window.currentNotes = (t && t.notes_json) ? JSON.parse(t.notes_json) : [{ title: 'NOTE รวม', content: '' }];
+    window.currentMedia = (t && t.media_json) ? JSON.parse(t.media_json) : [];
     
     document.getElementById('inputSurgery').value = t ? t.template_name : '';
     document.getElementById('inputSurgery').disabled = window.isReadOnly;
@@ -272,7 +282,7 @@
     document.getElementById('addNoteBtn').style.display = window.isReadOnly ? 'none' : 'block';
     document.getElementById('mediaHint').style.display = window.isReadOnly ? 'none' : 'block';
     
-    renderNotes(); renderMainColorPicker(); renderStepsList(); renderFooter();
+    renderNotes(); renderMainColorPicker(); renderTemplateMedia(); renderStepsList(); renderFooter();
     document.getElementById('modal').style.display = 'block';
     initSortable();
   }
@@ -309,9 +319,18 @@
   const embedUrl = (m) => m.t === 'y' ? `https://www.youtube.com/embed/${m.id}` : `https://drive.google.com/file/d/${m.id}/preview`;
   const openUrl  = (m) => m.t === 'y' ? `https://youtu.be/${m.id}` : `https://drive.google.com/file/d/${m.id}/view`;
 
-  function mediaBlock(s, i) {
-    const list = s.media || [];
+  const mkey = (i) => (i < 0 ? 'T' : i);
+  const mediaList = (i) => {
+    if (i < 0) return (window.currentMedia = window.currentMedia || []);
+    const st = window.currentSteps[i];
+    return (st.media = st.media || []);
+  };
+  const rerenderMedia = (i) => { if (i < 0) renderTemplateMedia(); else window.renderStepsList(); };
+
+  // i = -1 หมายถึงรูป/วิดีโอรวมของทั้งเทมเพลต, i >= 0 คือของขั้นตอนนั้น
+  function mediaBlock(list, i) {
     if (window.isReadOnly && !list.length) return '';
+    const k = mkey(i);
     const thumbs = list.map((m, j) => `
       <div class="thumb-wrap">
         <button type="button" class="thumb" onclick="openMedia(${i},${j})" aria-label="ดูรูปหรือวิดีโอที่ ${j + 1}">
@@ -323,15 +342,22 @@
       </div>`).join('');
     const add = window.isReadOnly ? '' : `
       <div class="media-add">
-        <input id="mediaInp${i}" type="url" inputmode="url" placeholder="วางลิงก์ Drive หรือ YouTube" onkeydown="if(event.key==='Enter'){event.preventDefault();addMedia(${i});}">
+        <input id="mediaInp${k}" type="text" inputmode="url" autocomplete="off" placeholder="วางลิงก์ Drive หรือ YouTube" onkeydown="if(event.key==='Enter'){event.preventDefault();addMedia(${i});}">
         <button type="button" onclick="addMedia(${i})"><i data-lucide="plus"></i> เพิ่ม</button>
       </div>
-      <div id="mediaErr${i}" class="media-err"></div>`;
+      <div id="mediaErr${k}" class="media-err"></div>`;
     return `<div class="media-wrap">${list.length ? `<div class="media-grid">${thumbs}</div>` : ''}${add}</div>`;
   }
 
+  function renderTemplateMedia() {
+    const list = window.currentMedia || [];
+    document.getElementById('templateMediaSection').style.display = (window.isReadOnly && !list.length) ? 'none' : 'block';
+    document.getElementById('templateMedia').innerHTML = mediaBlock(list, -1);
+    lucide.createIcons();
+  }
+
   function showMediaErr(i, msg) {
-    const el = document.getElementById('mediaErr' + i);
+    const el = document.getElementById('mediaErr' + mkey(i));
     if (!el) return;
     el.textContent = msg;
     clearTimeout(el._t);
@@ -339,48 +365,53 @@
   }
 
   window.addMedia = (i) => {
-    const inp = document.getElementById('mediaInp' + i);
-    const parts = inp.value.split(/\s+/).filter(Boolean);   // วางหลายลิงก์พร้อมกันได้
+    const inp = document.getElementById('mediaInp' + mkey(i));
+    // วางหลายลิงก์พร้อมกันได้ แม้เบราว์เซอร์จะตัดการขึ้นบรรทัดใหม่ออกก็ยังแยกลิงก์ถูก
+    const parts = inp.value.split(/\s+/).flatMap(p => p.split(/(?=https?:\/\/)/)).filter(Boolean);
     if (!parts.length) return;
-    const step = window.currentSteps[i];
-    step.media = step.media || [];
+    const list = mediaList(i);
     let added = 0, bad = 0;
     parts.forEach(p => {
       const m = parseMedia(p);
       if (!m) { bad++; return; }
-      if (step.media.some(x => x.t === m.t && x.id === m.id)) return;
-      step.media.push(m); added++;
+      if (list.some(x => x.t === m.t && x.id === m.id)) return;
+      list.push(m); added++;
     });
     if (!added && bad) { showMediaErr(i, 'ไม่รู้จักลิงก์นี้ ใช้ได้เฉพาะลิงก์ไฟล์จาก Google Drive หรือ YouTube'); return; }
-    renderStepsList();
+    rerenderMedia(i);
     if (bad) showMediaErr(i, 'บางลิงก์ไม่ถูกต้องจึงถูกข้ามไป');
   };
 
   window.removeMedia = (i, j) => {
-    window.currentSteps[i].media.splice(j, 1);
-    renderStepsList();
+    mediaList(i).splice(j, 1);
+    rerenderMedia(i);
   };
 
   // ----- หน้าต่างดู -----
   let viewer = { i: 0, j: 0 };
+  const viewList = () => viewer.i < 0 ? (window.currentMedia || []) : ((window.currentSteps[viewer.i] || {}).media || []);
   window.openMedia = (i, j) => { viewer = { i, j }; renderViewer(); document.getElementById('lightbox').style.display = 'flex'; };
   window.closeMedia = () => {
     document.getElementById('lightbox').style.display = 'none';
     document.getElementById('lbStage').innerHTML = '';   // หยุดวิดีโอเมื่อปิด
   };
   window.stepMedia = (d) => {
-    const list = (window.currentSteps[viewer.i] || {}).media || [];
+    const list = viewList();
     if (!list.length) return;
     viewer.j = (viewer.j + d + list.length) % list.length;
     renderViewer();
   };
   function renderViewer() {
-    const s = window.currentSteps[viewer.i];
-    const list = (s && s.media) || [];
+    const list = viewList();
     const m = list[viewer.j];
     if (!m) return window.closeMedia();
     document.getElementById('lbStage').innerHTML = `<iframe src="${embedUrl(m)}" allow="autoplay; fullscreen" allowfullscreen></iframe>`;
-    document.getElementById('lbTitle').textContent = 'ขั้นตอนที่ ' + (viewer.i + 1) + (s.text ? ' – ' + s.text : '');
+    if (viewer.i < 0) {
+      document.getElementById('lbTitle').textContent = 'รูป/วิดีโอประกอบหัตถการ';
+    } else {
+      const st = window.currentSteps[viewer.i];
+      document.getElementById('lbTitle').textContent = 'ขั้นตอนที่ ' + (viewer.i + 1) + (st.text ? ' – ' + st.text : '');
+    }
     document.getElementById('lbCount').textContent = (viewer.j + 1) + ' / ' + list.length;
     document.getElementById('lbOpen').href = openUrl(m);
     const multi = list.length > 1;
@@ -409,7 +440,7 @@
           </div>
         </div>
         <textarea oninput="window.currentSteps[${i}].note=this.value" ${window.isReadOnly ? 'disabled' : ''} style="width:100%; border:none; padding:10px 12px; font-size:13px; outline:none; resize:none; font-family: inherit; background:transparent;">${esc(s.note || '')}</textarea>
-        ${mediaBlock(s, i)}
+        ${mediaBlock(s.media || [], i)}
       </div>`).join('');
     lucide.createIcons();
   };
