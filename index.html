@@ -75,6 +75,8 @@
             if (window.editId) await setDoc(doc(db, 'shared_templates', window.editId), data);
             else await addDoc(collection(db, 'shared_templates'), data);
             window.closeModal();
+        } catch (err) {
+            alert('บันทึกไม่สำเร็จ: ' + (err && err.message ? err.message : err));
         } finally { btn.disabled = false; }
     };
 
@@ -117,6 +119,35 @@
     .color-dot { width: 14px; height: 14px; border-radius: 50%; cursor: pointer; border: 2px solid white; box-shadow: 0 0 0 1px #E2E8F0; }
     @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
     @media (max-width: 640px) { .search-wrapper { order: 3; max-width: none; margin: 10px 0 0 0; width: 100%; } header .container { flex-wrap: wrap; } }
+
+    /* ---------- รูป/วิดีโอในแต่ละขั้นตอน ---------- */
+    .media-wrap { padding: 2px 12px 12px; }
+    .media-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; padding-top: 6px; }
+    .thumb-wrap { position: relative; width: 76px; height: 76px; }
+    .thumb { position: relative; width: 100%; height: 100%; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: #E2E8F0; overflow: hidden; cursor: pointer; display: flex; align-items: center; justify-content: center; color: #94A3B8; }
+    .thumb:focus-visible, .thumb-del:focus-visible, .lb-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .thumb svg { width: 22px; height: 22px; }
+    .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .thumb-tag { position: absolute; left: 0; bottom: 0; background: rgba(15,23,42,0.7); color: white; font-size: 10px; font-weight: 600; padding: 2px 6px; border-top-right-radius: 8px; }
+    .thumb-del { position: absolute; top: -7px; right: -7px; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid white; background: #EF4444; color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 2; }
+    .thumb-del svg { width: 14px; height: 14px; }
+    .media-add { display: flex; gap: 6px; }
+    .media-add input { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit; outline: none; background: #F8FAFC; }
+    .media-add input:focus { border-color: var(--accent); background: white; }
+    .media-add button { border: none; background: var(--accent); color: white; border-radius: 8px; padding: 0 14px; font-weight: 600; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 4px; white-space: nowrap; font-family: inherit; }
+    .media-add button svg { width: 14px; height: 14px; }
+    .media-err { color: #DC2626; font-size: 12px; margin-top: 4px; }
+    .media-err:empty { display: none; }
+
+    /* ---------- หน้าต่างดูรูป/วิดีโอ ---------- */
+    #lightbox { display: none; position: fixed; inset: 0; z-index: 200; background: rgba(15,23,42,0.94); flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; box-sizing: border-box; }
+    .lb-top { width: min(94vw, 960px); display: flex; align-items: center; justify-content: space-between; gap: 12px; color: white; }
+    #lbTitle { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #lbStage { width: min(94vw, 960px); aspect-ratio: 16 / 9; max-height: 68vh; background: #000; border-radius: 12px; overflow: hidden; }
+    #lbStage iframe { width: 100%; height: 100%; border: 0; display: block; }
+    .lb-bar { width: min(94vw, 960px); display: flex; align-items: center; justify-content: space-between; gap: 8px; color: white; font-size: 13px; }
+    .lb-btn { background: rgba(255,255,255,0.14); color: white; border: none; border-radius: 10px; min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; padding: 0 12px; font-family: inherit; font-size: 13px; text-decoration: none; }
+    .lb-btn svg { width: 18px; height: 18px; }
   </style>
 </head>
 <body>
@@ -164,6 +195,7 @@
       </div>
       
       <label style="font-size: 11px; font-weight: 700; color: #94A3B8; text-transform: uppercase;">ขั้นตอนการทำงาน</label>
+      <div id="mediaHint" style="display:none; font-size:12px; color:#94A3B8; margin-top:4px; line-height:1.4;">แนบรูปหรือวิดีโอได้ในแต่ละขั้นตอน โดยตั้งแชร์ไฟล์ใน Drive เป็น “ทุกคนที่มีลิงก์” ก่อนวางลิงก์ (รองรับลิงก์ YouTube ด้วย)</div>
       <div id="stepsContainer" style="margin-top: 8px;"></div>
       <button id="addStepBtn" onclick="addNewStep()" style="width: 100%; padding: 12px; border: 2px dashed #CBD5E1; border-radius: 12px; background: white; color: var(--accent); cursor: pointer; margin-top: 10px; font-weight: 700;">+ เพิ่มขั้นตอนใหม่</button>
     </div>
@@ -171,9 +203,29 @@
   </div>
 </div>
 
+<!-- หน้าต่างดูรูป/วิดีโอ -->
+<div id="lightbox" onclick="if(event.target===this) closeMedia()">
+  <div class="lb-top">
+    <span id="lbTitle"></span>
+    <button type="button" class="lb-btn" onclick="closeMedia()" aria-label="ปิด"><i data-lucide="x"></i></button>
+  </div>
+  <div id="lbStage"></div>
+  <div class="lb-bar">
+    <div style="display:flex; align-items:center; gap:8px;">
+      <button type="button" id="lbPrev" class="lb-btn" onclick="stepMedia(-1)" aria-label="ก่อนหน้า"><i data-lucide="chevron-left"></i></button>
+      <span id="lbCount"></span>
+      <button type="button" id="lbNext" class="lb-btn" onclick="stepMedia(1)" aria-label="ถัดไป"><i data-lucide="chevron-right"></i></button>
+    </div>
+    <a id="lbOpen" class="lb-btn" href="#" target="_blank" rel="noopener"><i data-lucide="external-link"></i> เปิดในแท็บใหม่</a>
+  </div>
+</div>
+
 <script>
   const COLORS = ['#2563EB', '#7C3AED', '#DB2777', '#DC2626', '#EA580C', '#D97706', '#16A34A', '#0891B2', '#64748B'];
   let sortableInstance = null;
+
+  // ป้องกันอักขระพิเศษ (", <, >) ทำให้ HTML พังหรือแทรกสคริปต์
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   window.renderTemplates = () => {
     const list = document.getElementById('templateList');
@@ -182,19 +234,23 @@
       list.innerHTML = `<div style="grid-column: 1/-1; text-align: center; padding: 40px; color: #94A3B8;">ไม่พบรายการที่ค้นหา</div>`;
       return;
     }
-    list.innerHTML = filtered.map(t => `
+    list.innerHTML = filtered.map(t => {
+      const steps = JSON.parse(t.steps_json || '[]');
+      const mediaCount = steps.reduce((n, s) => n + ((s.media || []).length), 0);
+      return `
       <div class="card" onclick="openViewModal('${t.__backendId}')">
-        <div style="height: 4px; background: ${t.color}"></div>
+        <div style="height: 4px; background: ${esc(t.color)}"></div>
         <div style="padding: 16px;">
-          <h3 style="margin: 0; font-size: 15px; font-weight: 700; padding-right: 65px; line-height: 1.3;">${t.template_name}</h3>
-          <p style="font-size: 12px; color: #94A3B8; margin-top: 6px;">${JSON.parse(t.steps_json || '[]').length} ขั้นตอน</p>
+          <h3 style="margin: 0; font-size: 15px; font-weight: 700; padding-right: 65px; line-height: 1.3;">${esc(t.template_name)}</h3>
+          <p style="font-size: 12px; color: #94A3B8; margin-top: 6px;">${steps.length} ขั้นตอน${mediaCount ? ` – มีรูป/วิดีโอ ${mediaCount}` : ''}</p>
         </div>
         <div class="card-actions">
           <button class="action-btn" onclick="openEditModal(event, '${t.__backendId}')"><i data-lucide="settings" size="14"></i></button>
           <button class="action-btn" onclick="duplicateTemplate(event, '${t.__backendId}')"><i data-lucide="copy" size="14"></i></button>
           <button class="action-btn" onclick="deleteTemplateDirect(event, '${t.__backendId}')" style="color:#EF4444;"><i data-lucide="trash-2" size="14"></i></button>
         </div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
     lucide.createIcons();
   };
 
@@ -214,6 +270,7 @@
     document.getElementById('modalTitle').textContent = window.isReadOnly ? 'รายละเอียด' : (id ? 'แก้ไขข้อมูล' : 'สร้างเทมเพลตใหม่');
     document.getElementById('addStepBtn').style.display = window.isReadOnly ? 'none' : 'block';
     document.getElementById('addNoteBtn').style.display = window.isReadOnly ? 'none' : 'block';
+    document.getElementById('mediaHint').style.display = window.isReadOnly ? 'none' : 'block';
     
     renderNotes(); renderMainColorPicker(); renderStepsList(); renderFooter();
     document.getElementById('modal').style.display = 'block';
@@ -224,10 +281,10 @@
     document.getElementById('notesArea').innerHTML = window.currentNotes.map((n, i) => `
       <div style="margin-bottom:12px">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <input type="text" value="${n.title}" oninput="window.currentNotes[${i}].title=this.value" style="border:none; background:transparent; font-size:11px; font-weight:700; color:#94A3B8; outline:none;" ${window.isReadOnly ? 'disabled' : ''}>
+            <input type="text" value="${esc(n.title)}" oninput="window.currentNotes[${i}].title=this.value" style="border:none; background:transparent; font-size:11px; font-weight:700; color:#94A3B8; outline:none;" ${window.isReadOnly ? 'disabled' : ''}>
             ${!window.isReadOnly && window.currentNotes.length > 1 ? `<i data-lucide="trash-2" size="12" style="color:#FCA5A5; cursor:pointer;" onclick="removeNote(${i})"></i>` : ''}
         </div>
-        <textarea oninput="window.currentNotes[${i}].content=this.value" class="inp" style="height:70px; resize:none; font-size:14px; background:${window.isReadOnly?'#F1F5F9':'white'}" ${window.isReadOnly ? 'disabled' : ''}>${n.content}</textarea>
+        <textarea oninput="window.currentNotes[${i}].content=this.value" class="inp" style="height:70px; resize:none; font-size:14px; background:${window.isReadOnly?'#F1F5F9':'white'}" ${window.isReadOnly ? 'disabled' : ''}>${esc(n.content)}</textarea>
       </div>`).join('');
     lucide.createIcons();
   }
@@ -235,12 +292,115 @@
   window.addNewNote = () => { window.currentNotes.push({ title: 'หัวข้อใหม่', content: '' }); renderNotes(); };
   window.removeNote = (i) => { window.currentNotes.splice(i, 1); renderNotes(); };
 
+  // ================= รูป/วิดีโอ (ลิงก์ Drive / YouTube) =================
+  // เก็บใน step.media = [{ t: 'd' | 'y', id: '...' }]  (อยู่ใน steps_json เดิม ไม่ต้องเปลี่ยนโครงสร้างฐานข้อมูล)
+
+  function parseMedia(raw) {
+    raw = (raw || '').trim();
+    let m = raw.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/);
+    if (m) return { t: 'y', id: m[1] };
+    if (/(drive|docs)\.google\.com/.test(raw) && !/\/folders\//.test(raw)) {
+      m = raw.match(/\/d\/([\w-]{10,})/) || raw.match(/[?&]id=([\w-]{10,})/);
+      if (m) return { t: 'd', id: m[1] };
+    }
+    return null;
+  }
+  const thumbUrl = (m) => m.t === 'y' ? `https://img.youtube.com/vi/${m.id}/mqdefault.jpg` : `https://drive.google.com/thumbnail?id=${m.id}&sz=w240`;
+  const embedUrl = (m) => m.t === 'y' ? `https://www.youtube.com/embed/${m.id}` : `https://drive.google.com/file/d/${m.id}/preview`;
+  const openUrl  = (m) => m.t === 'y' ? `https://youtu.be/${m.id}` : `https://drive.google.com/file/d/${m.id}/view`;
+
+  function mediaBlock(s, i) {
+    const list = s.media || [];
+    if (window.isReadOnly && !list.length) return '';
+    const thumbs = list.map((m, j) => `
+      <div class="thumb-wrap">
+        <button type="button" class="thumb" onclick="openMedia(${i},${j})" aria-label="ดูรูปหรือวิดีโอที่ ${j + 1}">
+          <i data-lucide="film"></i>
+          <img loading="lazy" src="${thumbUrl(m)}" alt="" onerror="this.remove()">
+          ${m.t === 'y' ? '<span class="thumb-tag">YouTube</span>' : ''}
+        </button>
+        ${window.isReadOnly ? '' : `<button type="button" class="thumb-del" onclick="removeMedia(${i},${j})" aria-label="ลบรูปหรือวิดีโอนี้"><i data-lucide="x"></i></button>`}
+      </div>`).join('');
+    const add = window.isReadOnly ? '' : `
+      <div class="media-add">
+        <input id="mediaInp${i}" type="url" inputmode="url" placeholder="วางลิงก์ Drive หรือ YouTube" onkeydown="if(event.key==='Enter'){event.preventDefault();addMedia(${i});}">
+        <button type="button" onclick="addMedia(${i})"><i data-lucide="plus"></i> เพิ่ม</button>
+      </div>
+      <div id="mediaErr${i}" class="media-err"></div>`;
+    return `<div class="media-wrap">${list.length ? `<div class="media-grid">${thumbs}</div>` : ''}${add}</div>`;
+  }
+
+  function showMediaErr(i, msg) {
+    const el = document.getElementById('mediaErr' + i);
+    if (!el) return;
+    el.textContent = msg;
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.textContent = ''; }, 4000);
+  }
+
+  window.addMedia = (i) => {
+    const inp = document.getElementById('mediaInp' + i);
+    const parts = inp.value.split(/\s+/).filter(Boolean);   // วางหลายลิงก์พร้อมกันได้
+    if (!parts.length) return;
+    const step = window.currentSteps[i];
+    step.media = step.media || [];
+    let added = 0, bad = 0;
+    parts.forEach(p => {
+      const m = parseMedia(p);
+      if (!m) { bad++; return; }
+      if (step.media.some(x => x.t === m.t && x.id === m.id)) return;
+      step.media.push(m); added++;
+    });
+    if (!added && bad) { showMediaErr(i, 'ไม่รู้จักลิงก์นี้ ใช้ได้เฉพาะลิงก์ไฟล์จาก Google Drive หรือ YouTube'); return; }
+    renderStepsList();
+    if (bad) showMediaErr(i, 'บางลิงก์ไม่ถูกต้องจึงถูกข้ามไป');
+  };
+
+  window.removeMedia = (i, j) => {
+    window.currentSteps[i].media.splice(j, 1);
+    renderStepsList();
+  };
+
+  // ----- หน้าต่างดู -----
+  let viewer = { i: 0, j: 0 };
+  window.openMedia = (i, j) => { viewer = { i, j }; renderViewer(); document.getElementById('lightbox').style.display = 'flex'; };
+  window.closeMedia = () => {
+    document.getElementById('lightbox').style.display = 'none';
+    document.getElementById('lbStage').innerHTML = '';   // หยุดวิดีโอเมื่อปิด
+  };
+  window.stepMedia = (d) => {
+    const list = (window.currentSteps[viewer.i] || {}).media || [];
+    if (!list.length) return;
+    viewer.j = (viewer.j + d + list.length) % list.length;
+    renderViewer();
+  };
+  function renderViewer() {
+    const s = window.currentSteps[viewer.i];
+    const list = (s && s.media) || [];
+    const m = list[viewer.j];
+    if (!m) return window.closeMedia();
+    document.getElementById('lbStage').innerHTML = `<iframe src="${embedUrl(m)}" allow="autoplay; fullscreen" allowfullscreen></iframe>`;
+    document.getElementById('lbTitle').textContent = 'ขั้นตอนที่ ' + (viewer.i + 1) + (s.text ? ' – ' + s.text : '');
+    document.getElementById('lbCount').textContent = (viewer.j + 1) + ' / ' + list.length;
+    document.getElementById('lbOpen').href = openUrl(m);
+    const multi = list.length > 1;
+    document.getElementById('lbPrev').style.visibility = multi ? 'visible' : 'hidden';
+    document.getElementById('lbNext').style.visibility = multi ? 'visible' : 'hidden';
+  }
+  document.addEventListener('keydown', (e) => {
+    if (document.getElementById('lightbox').style.display !== 'flex') return;
+    if (e.key === 'Escape') window.closeMedia();
+    if (e.key === 'ArrowLeft') window.stepMedia(-1);
+    if (e.key === 'ArrowRight') window.stepMedia(1);
+  });
+  // ======================================================================
+
   window.renderStepsList = () => {
     document.getElementById('stepsContainer').innerHTML = window.currentSteps.map((s, i) => `
       <div class="step-box" style="border-left-color: ${s.color || '#CBD5E1'}">
         <div class="step-header">
           <input type="number" value="${i + 1}" onchange="window.reorderStep(${i}, this.value - 1)" ${window.isReadOnly ? 'disabled' : ''} style="width: 38px; text-align:center; font-weight:700; border:1px solid #E2E8F0; border-radius:6px; color:var(--accent); font-size:12px; padding:2px;">
-          <input type="text" value="${s.text}" oninput="window.currentSteps[${i}].text=this.value" ${window.isReadOnly ? 'disabled' : ''} style="flex:1; border:none; background:none; font-weight:600; font-size:14px; outline:none;" placeholder="ระบุชื่อขั้นตอน...">
+          <input type="text" value="${esc(s.text)}" oninput="window.currentSteps[${i}].text=this.value" ${window.isReadOnly ? 'disabled' : ''} style="flex:1; border:none; background:none; font-weight:600; font-size:14px; outline:none;" placeholder="ระบุชื่อขั้นตอน...">
           <div style="display: ${window.isReadOnly ? 'none' : 'flex'}; gap: 4px; align-items:center;">
             ${['#2563EB', '#16A34A', '#DC2626', '#64748B'].map(c => `
               <div onclick="updateStepColor(${i}, '${c}')" class="color-dot" style="background:${c}; width:12px; height:12px; ${s.color === c ? 'border:1px solid #000' : ''}"></div>
@@ -248,7 +408,8 @@
             <button onclick="window.removeStep(${i})" style="border:none; background:none; color:#EF4444; cursor:pointer; margin-left:6px;"><i data-lucide="trash-2" size="14"></i></button>
           </div>
         </div>
-        <textarea oninput="window.currentSteps[${i}].note=this.value" ${window.isReadOnly ? 'disabled' : ''} style="width:100%; border:none; padding:10px 12px; font-size:13px; outline:none; resize:none; font-family: inherit; background:transparent;">${s.note || ''}</textarea>
+        <textarea oninput="window.currentSteps[${i}].note=this.value" ${window.isReadOnly ? 'disabled' : ''} style="width:100%; border:none; padding:10px 12px; font-size:13px; outline:none; resize:none; font-family: inherit; background:transparent;">${esc(s.note || '')}</textarea>
+        ${mediaBlock(s, i)}
       </div>`).join('');
     lucide.createIcons();
   };
@@ -269,7 +430,7 @@
     }
   };
 
-  window.addNewStep = () => { window.currentSteps.push({ text: '', note: '', color: '#CBD5E1' }); window.renderStepsList(); };
+  window.addNewStep = () => { window.currentSteps.push({ text: '', note: '', color: '#CBD5E1', media: [] }); window.renderStepsList(); };
   window.updateStepColor = (i, c) => { window.currentSteps[i].color = c; window.renderStepsList(); };
 
   function initSortable() {
@@ -294,7 +455,7 @@
          <button id="saveBtn" onclick="saveTemplate()" class="btn-primary" style="justify-content:center;">บันทึกข้อมูลทั้งหมด</button>`;
   }
 
-  window.closeModal = () => document.getElementById('modal').style.display = 'none';
+  window.closeModal = () => { window.closeMedia(); document.getElementById('modal').style.display = 'none'; };
   lucide.createIcons();
 </script>
 </body>
